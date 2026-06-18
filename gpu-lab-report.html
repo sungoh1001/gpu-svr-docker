@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>GPU Lab 서버 구성 — Grill 결과 보고서</title>
+<style>
+  :root {
+    --bg: #0d1117;
+    --surface: #161b22;
+    --border: #30363d;
+    --text: #c9d1d9;
+    --muted: #8b949e;
+    --accent: #58a6ff;
+    --green: #3fb950;
+    --orange: #d2991d;
+    --red: #f85149;
+    --code-bg: #1c2128;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    line-height: 1.6;
+    max-width: 900px;
+    margin: 0 auto;
+    padding: 2rem 1.5rem;
+  }
+  h1 { font-size: 1.75rem; border-bottom: 1px solid var(--border); padding-bottom: .5rem; margin-bottom: .5rem; }
+  h2 { font-size: 1.25rem; margin-top: 2rem; margin-bottom: .75rem; color: var(--accent); }
+  h3 { font-size: 1rem; margin-top: 1.5rem; margin-bottom: .5rem; }
+  .meta { color: var(--muted); font-size: .875rem; margin-bottom: 1.5rem; }
+  .meta span { margin-right: 1.5rem; }
+  table { width: 100%; border-collapse: collapse; margin: 1rem 0 1.5rem; }
+  th, td { border: 1px solid var(--border); padding: .5rem .75rem; text-align: left; font-size: .875rem; }
+  th { background: var(--surface); font-weight: 600; }
+  td:first-child { white-space: nowrap; color: var(--accent); font-weight: 500; min-width: 9rem; }
+  td:last-child { color: var(--green); }
+  code {
+    background: var(--code-bg);
+    padding: .15em .4em;
+    border-radius: 4px;
+    font-family: 'Fira Code', 'Cascadia Code', 'JetBrains Mono', Consolas, monospace;
+    font-size: .85em;
+  }
+  pre {
+    background: var(--code-bg);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 1rem;
+    overflow-x: auto;
+    margin: .75rem 0 1.5rem;
+    font-size: .85em;
+    line-height: 1.5;
+  }
+  pre code { background: none; padding: 0; }
+  ul, ol { padding-left: 1.25rem; margin: .5rem 0 1rem; }
+  li { margin: .25rem 0; }
+  .diagram {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 1rem 1.25rem;
+    margin: .75rem 0 1.5rem;
+    font-family: 'Fira Code', 'Cascadia Code', 'JetBrains Mono', Consolas, monospace;
+    font-size: .85em;
+    line-height: 1.7;
+    white-space: pre;
+    overflow-x: auto;
+  }
+  .badge-done { color: var(--green); }
+  .badge-todo { color: var(--orange); }
+  .section-divider {
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: 2rem 0;
+  }
+  @media print {
+    body { background: #fff; color: #000; }
+    :root { --bg: #fff; --surface: #f6f8fa; --border: #d0d7de; --text: #24292f; --muted: #656d76; --accent: #0969da; --green: #1a7f37; --code-bg: #f6f8fa; }
+  }
+</style>
+</head>
+<body>
+
+<h1>🔬 GPU Lab 서버 구성 — Grill 결과 보고서</h1>
+<div class="meta">
+  <span>📅 2026-06-19</span>
+  <span>🖥️ Dell R740xd</span>
+  <span>🎮 NVIDIA A100 80GB ×2 (PCIe)</span>
+  <span>👥 개발자 3명</span>
+</div>
+
+<h2>최종 아키텍처</h2>
+<div class="diagram">Dell R740xd / Ubuntu 24.04
+│
+├─ Docker CE + nvidia-container-toolkit
+│
+├─ GPU 0 ─── code-server-1  (:8081)  ─┐
+│            code-server-2  (:8082)   ├─ time-sharing
+│            marimo         (:8083)  ─┘
+│
+├─ GPU 1 ─── vLLM           (:8000)  (전용, 격리)
+│
+├─ Dockhand                  (:9000)  (관리 UI + docker socket)
+│
+└─ /mnt/shared/              (공유 스토리지, gpushare 그룹)
+    ├── dockerfiles/
+    │   ├── Dockerfile
+    │   ├── compose-dev.yml
+    │   ├── compose-vllm.yml
+    │   ├── compose-dockhand.yml
+    │   ├── .env
+    │   ├── build.sh
+    │   └── .gitignore
+    ├── user1/  (필요 시)
+    ├── user2/  (필요 시)
+    └── common/ (필요 시)</div>
+
+<h2>결정 사항 요약</h2>
+<table>
+<thead><tr><th>#</th><th>항목</th><th>결정</th></tr></thead>
+<tbody>
+<tr><td>1</td><td>OS</td><td>Ubuntu 24.04 ✅</td></tr>
+<tr><td>2</td><td>NVIDIA 드라이버</td><td>설치됨 ✅</td></tr>
+<tr><td>3</td><td>Docker CE</td><td>설치됨 ✅</td></tr>
+<tr><td>4</td><td>NVIDIA Container Toolkit</td><td><span class="badge-todo">⚠ 설치 필요</span></td></tr>
+<tr><td>5</td><td>GPU 할당 방식</td><td>Time-sharing + <code>CUDA_VISIBLE_DEVICES</code> 환경변수</td></tr>
+<tr><td>6</td><td>GPU 0</td><td>code-server ×2 + Marimo ×1 (time-sharing)</td></tr>
+<tr><td>7</td><td>GPU 1</td><td>vLLM 전용 (격리)</td></tr>
+<tr><td>8</td><td>Docker 관리</td><td>Dockhand (Finsys/dockhand), 포트 9000, <code>/var/run/docker.sock</code> 마운트</td></tr>
+<tr><td>9</td><td>code-server 인증</td><td><code>.env</code> 파일로 개별 패스워드</td></tr>
+<tr><td>10</td><td>code-server 포트</td><td><code>:8081</code>, <code>:8082</code></td></tr>
+<tr><td>11</td><td>Marimo</td><td><code>:8083</code>, 인증 없음</td></tr>
+<tr><td>12</td><td>vLLM</td><td><code>:8000</code>, 이미지·모델은 나중 결정</td></tr>
+<tr><td>13</td><td>Compose 분리</td><td>3-way: dev / vllm / dockhand</td></tr>
+<tr><td>14</td><td>네트워크</td><td>기본 compose 네트워크, 필요 시 <code>host.docker.internal</code></td></tr>
+<tr><td>15</td><td>재시작 정책</td><td><code>unless-stopped</code></td></tr>
+<tr><td>16</td><td>메모리 제한</td><td>컨테이너당 <code>mem_limit: 64g</code></td></tr>
+<tr><td>17</td><td>컨테이너 이미지</td><td><code>nvidia/cuda:12.6-runtime-ubuntu24.04</code> 기반 커스텀 Dockerfile</td></tr>
+<tr><td>18</td><td>빌드 방식</td><td>로컬 빌드 + <code>build.sh</code> (날짜 태그 → 성공 시 latest)</td></tr>
+<tr><td>19</td><td>이미지 버전 관리</td><td>날짜 태그 + latest, Dockerfile git 추적, Dockhand로 관찰/정리</td></tr>
+<tr><td>20</td><td>ML 도구</td><td>최소 베이스, 필요 시 requirements.txt 추가</td></tr>
+<tr><td>21</td><td>공유 스토리지</td><td><code>/mnt/shared/</code>, 그룹 <code>gpushare</code>, 3명 RW</td></tr>
+<tr><td>22</td><td>vLLM ↔ dev 연결</td><td>호스트 포트로 <code>host.docker.internal:8000</code></td></tr>
+<tr><td>23</td><td>Dockhand 포트</td><td><code>9000</code></td></tr>
+</tbody>
+</table>
+
+<h2>Compose 파일 구조</h2>
+
+<h3>compose-dev.yml</h3>
+<ul>
+  <li><code>code-server-1</code> — <code>CUDA_VISIBLE_DEVICES=0</code>, <code>:8081</code>, <code>mem_limit: 64g</code></li>
+  <li><code>code-server-2</code> — <code>CUDA_VISIBLE_DEVICES=0</code>, <code>:8082</code>, <code>mem_limit: 64g</code></li>
+  <li><code>marimo</code> — <code>CUDA_VISIBLE_DEVICES=0</code>, <code>:8083</code>, <code>mem_limit: 64g</code></li>
+  <li>공통 <code>/mnt/shared</code> 바인드 마운트</li>
+</ul>
+
+<h3>compose-vllm.yml</h3>
+<ul>
+  <li><code>vLLM</code> — <code>CUDA_VISIBLE_DEVICES=1</code>, <code>:8000</code>, <code>mem_limit: 64g</code></li>
+</ul>
+
+<h3>compose-dockhand.yml</h3>
+<ul>
+  <li><code>Dockhand</code> — <code>:9000</code>, <code>/var/run/docker.sock</code> 마운트</li>
+</ul>
+
+<h2>빌드 스크립트</h2>
+<pre><code>#!/bin/bash
+set -euo pipefail
+
+IMAGE="gpu-lab-code-server"
+DATE_TAG="$(date +%Y-%m-%d)"
+
+echo "🔨 Building ${IMAGE}:${DATE_TAG} ..."
+docker build -t "${IMAGE}:${DATE_TAG}" .
+
+echo "✅ Tagging as latest ..."
+docker tag "${IMAGE}:${DATE_TAG}" "${IMAGE}:latest"
+
+echo "🏷️  Available tags:"
+docker images "${IMAGE}" --format '{{.Tag}}' | head -10
+
+echo "🚀 To deploy: docker compose -f compose-dev.yml up -d"</code></pre>
+
+<hr class="section-divider">
+
+<h2>다음 단계</h2>
+<ol>
+  <li>NVIDIA Container Toolkit 설치 및 Docker 통합</li>
+  <li>Dockerfile 작성 (<code>nvidia/cuda:12.6-runtime-ubuntu24.04</code> + code-server + marimo + Python)</li>
+  <li>3개 compose 파일 + <code>.env</code> + <code>build.sh</code> 작성</li>
+  <li><code>/mnt/shared</code> 생성, <code>gpushare</code> 그룹 설정</li>
+  <li>이미지 빌드 → <code>docker compose up -d</code> → Dockhand 확인</li>
+  <li>vLLM 이미지/모델 결정 후 compose-vllm.yml 완성</li>
+</ol>
+
+</body>
+</html>

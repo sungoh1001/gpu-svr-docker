@@ -1,0 +1,924 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>GPU Lab 서버 구성 — Chat Log</title>
+<style>
+  :root {
+    --bg: #0d1117;
+    --surface: #161b22;
+    --border: #30363d;
+    --text: #c9d1d9;
+    --muted: #8b949e;
+    --accent: #58a6ff;
+    --green: #3fb950;
+    --orange: #d2991d;
+    --purple: #bc8cff;
+    --user-tag: #238636;
+    --claude-tag: #1f6feb;
+    --code-bg: #1c2128;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    line-height: 1.6;
+    max-width: 900px;
+    margin: 0 auto;
+    padding: 2rem 1.5rem;
+  }
+  h1 {
+    font-size: 1.75rem;
+    border-bottom: 1px solid var(--border);
+    padding-bottom: .5rem;
+    margin-bottom: .5rem;
+  }
+  h2 {
+    font-size: 1.25rem;
+    margin-top: 2.5rem;
+    margin-bottom: .5rem;
+    color: var(--accent);
+    border-bottom: 1px solid var(--border);
+    padding-bottom: .25rem;
+  }
+  h2:first-of-type { margin-top: 1.5rem; }
+  .meta {
+    color: var(--muted);
+    font-size: .875rem;
+    margin-bottom: 2rem;
+  }
+  .meta span { margin-right: 1.5rem; }
+  .block {
+    margin: 1.25rem 0;
+    padding-left: 1rem;
+    border-left: 3px solid var(--border);
+  }
+  .claude-block { border-left-color: var(--claude-tag); }
+  .user-block { border-left-color: var(--user-tag); }
+  .tag {
+    display: inline-block;
+    font-size: .75rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    padding: .15em .6em;
+    border-radius: 4px;
+    margin-bottom: .35rem;
+  }
+  .tag-claude { background: var(--claude-tag); color: #fff; }
+  .tag-user { background: var(--user-tag); color: #fff; }
+  .tag-tool { background: var(--purple); color: #fff; }
+  .tag-decision { background: var(--orange); color: #000; }
+  p { margin: .35rem 0; }
+  strong { color: #e6edf3; }
+  code {
+    background: var(--code-bg);
+    padding: .15em .4em;
+    border-radius: 4px;
+    font-family: 'Fira Code', 'Cascadia Code', 'JetBrains Mono', Consolas, monospace;
+    font-size: .85em;
+  }
+  pre {
+    background: var(--code-bg);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: .75rem 1rem;
+    overflow-x: auto;
+    margin: .5rem 0;
+    font-size: .85em;
+    line-height: 1.5;
+  }
+  pre code { background: none; padding: 0; }
+  ul, ol { padding-left: 1.25rem; margin: .35rem 0; }
+  li { margin: .15rem 0; }
+  .verdict {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: .75rem 1rem;
+    margin: .75rem 0;
+  }
+  .verdict-label { color: var(--green); font-weight: 600; font-size: .85rem; margin-bottom: .25rem; }
+  .emoji { font-size: 1.1em; }
+  hr {
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: 2.5rem 0;
+  }
+  .toc { margin: 1rem 0 2rem; }
+  .toc a { color: var(--accent); text-decoration: none; }
+  .toc a:hover { text-decoration: underline; }
+  .toc li { margin: .2rem 0; }
+  table { width: 100%; border-collapse: collapse; margin: .75rem 0 1.25rem; }
+  th, td { border: 1px solid var(--border); padding: .4rem .6rem; text-align: left; font-size: .85rem; }
+  th { background: var(--surface); font-weight: 600; }
+  @media print {
+    body { background: #fff; color: #000; }
+    :root { --bg: #fff; --surface: #f6f8fa; --border: #d0d7de; --text: #24292f; --muted: #656d76; --accent: #0969da; --green: #1a7f37; --code-bg: #f6f8fa; }
+  }
+</style>
+</head>
+<body>
+
+<h1>💬 GPU Lab 서버 구성 — Chat Log</h1>
+<div class="meta">
+  <span>📅 2026-06-18 ~ 2026-06-19</span>
+  <span>🛠️ Skill: /grill-me</span>
+  <span>🖥️ Dell R740xd</span>
+  <span>🎮 NVIDIA A100 80GB ×2</span>
+</div>
+
+<div class="toc">
+<strong>📑 목차</strong>
+<ol>
+  <li><a href="#q1">Q1 — OS 선택</a></li>
+  <li><a href="#q2">Q2 — NVIDIA 드라이버 설치 방식</a></li>
+  <li><a href="#q3">Q3 — A100 2장을 3명에게 할당 방식</a></li>
+  <li><a href="#q4">Q4 — MIG 없이 GPU 할당</a></li>
+  <li><a href="#q5">Q5 — "Dockhand" 정체 확인</a></li>
+  <li><a href="#q6">Q6 — Docker 컨테이너 런타임 구성</a></li>
+  <li><a href="#q7">Q7 — nvidia-container-toolkit 설치 여부</a></li>
+  <li><a href="#q8">Q8 — code-server 접근 방식</a></li>
+  <li><a href="#q9">Q9 — Shared storage 방식</a></li>
+  <li><a href="#q10">Q10 — code-server 이미지</a></li>
+  <li><a href="#q11">Q11 — Docker Compose GPU 할당 문법</a></li>
+  <li><a href="#q12">Q12 — Marimo 실행 방식</a></li>
+  <li><a href="#q13">Q13 — Marimo 인증</a></li>
+  <li><a href="#q14">Q14 — 공유 스토리지 권한 모델</a></li>
+  <li><a href="#q14a">Q14a — /mnt/shared 대체 명칭</a></li>
+  <li><a href="#q15">Q15 — Compose 서비스 구조 확인</a></li>
+  <li><a href="#q16">Q16 — Dockhand 포트</a></li>
+  <li><a href="#q16a">Q16a — Dockhand UI에서 compose 실행 가능 여부</a></li>
+  <li><a href="#q17">Q17 — Dockhand 포트 확정</a></li>
+  <li><a href="#q18">Q18 — Docker 네트워크</a></li>
+  <li><a href="#q19">Q19 — 재시작 정책</a></li>
+  <li><a href="#q20">Q20 — code-server access 인증</a></li>
+  <li><a href="#q21">Q21 — 리소스 제한</a></li>
+  <li><a href="#q22">Q22 — 리소스 제한 시점</a></li>
+  <li><a href="#q23">Q23 — Dockerfile 관리 위치</a></li>
+  <li><a href="#q24">Q24 — 이미지 빌드 방식</a></li>
+  <li><a href="#q24a">Q24a — Dockhand에서 이미지 빌드 지원 여부</a></li>
+  <li><a href="#q25">Q25 — 전체 계획 확정</a></li>
+  <li><a href="#q26">Q26 — vLLM GPU 할당</a></li>
+  <li><a href="#q27">Q27 — vLLM 모델</a></li>
+  <li><a href="#q28">Q28 — vLLM compose 포함 여부</a></li>
+  <li><a href="#q28a">Q28a — code-server-2 에러 시나리오 비교</a></li>
+  <li><a href="#q29">Q29 — vLLM 포트</a></li>
+  <li><a href="#q30">Q30 — GPU 분리 설정 방식</a></li>
+  <li><a href="#q31">Q31 — vLLM 이미지</a></li>
+  <li><a href="#q32">Q32 — dev ↔ vLLM 네트워크 연결</a></li>
+  <li><a href="#q33">Q33 — ML 도구 포함 범위</a></li>
+  <li><a href="#summary">최종 결정 요약</a></li>
+</ol>
+</div>
+
+<hr>
+
+<!-- ══════════════════════════════════════════════════════════ -->
+<h2 id="q1">Q1 — OS 선택</h2>
+
+<div class="block claude-block">
+<div class="tag tag-claude">Claude</div>
+<p>베어메탈 OS는 무엇으로 할 건가요?</p>
+<p>Dell R740xd 위에 바로 Linux를 설치하는 건가요, 아니면 Proxmox/VMware 같은 하이퍼바이저를 올리고 그 위에 VM을 띄울 건가요?</p>
+<p><span class="tag tag-decision">추천</span> <strong>Ubuntu Server 24.04 LTS 베어메탈</strong>. NVIDIA Container Toolkit + Docker 조합에서 가장 검증된 OS. PCIe 패스스루 복잡함 없이 GPU 직접 접근 가능. A100 MIG 지원도 리눅스 커널 레벨에서 가장 잘 동작.</p>
+</div>
+
+<div class="block user-block">
+<div class="tag tag-user">사용자</div>
+<p>Ubuntu 24.04 설치됨. clean OS 상태임.</p>
+</div>
+
+<div class="verdict"><div class="verdict-label">✅ Ubuntu 24.04 확정</div></div>
+
+<!-- ══════════════════════════════════════════════════════════ -->
+<h2 id="q2">Q2 — NVIDIA 드라이버 설치 방식</h2>
+
+<div class="block claude-block">
+<div class="tag tag-claude">Claude</div>
+<p>옵션: <code>ubuntu-drivers</code> vs NVIDIA 공식 <code>.run</code> vs NVIDIA CUDA 레포</p>
+<p><span class="tag tag-decision">추천</span> <strong>NVIDIA CUDA 레포 방식</strong>. A100은 CUDA 12.x 런타임 가능성 높음. CUDA + 드라이버 버전 호환성을 가장 깔끔하게 관리. <code>nvidia-container-toolkit</code> 설치 시 호환성 문제 최소.</p>
+</div>
+
+<div class="block user-block">
+<div class="tag tag-user">사용자</div>
+<p>nvidia driver 설치했음.</p>
+</div>
+
+<div class="verdict"><div class="verdict-label">✅ 드라이버 설치 완료 (방식은 irrelevant — 이미 완료됨)</div></div>
+
+<!-- ══════════════════════════════════════════════════════════ -->
+<h2 id="q3">Q3 — A100 2장을 3명에게 할당 방식</h2>
+
+<div class="block claude-block">
+<div class="tag tag-claude">Claude</div>
+<p>옵션: MIG 파티셔닝 vs Time-slicing vs 1:1 독점 바인딩</p>
+<p><span class="tag tag-decision">추천</span> <strong>MIG 파티셔닝 + 소프트 할당</strong>. <code>3g.20gb</code> 프로파일로 A100 한 장당 2개 인스턴스 생성 가능 → 2장이면 최대 4개. 3명 각각 20GB 보장 + 1개 여유.</p>
+</div>
+
+<div class="block user-block">
+<div class="tag tag-user">사용자</div>
+<p>일단 MIG 없이</p>
+</div>
+
+<div class="verdict"><div class="verdict-label">✅ MIG 사용 안 함</div></div>
+
+<!-- ══════════════════════════════════════════════════════════ -->
+<h2 id="q4">Q4 — MIG 없이 GPU 할당</h2>
+
+<div class="block claude-block">
+<div class="tag tag-claude">Claude</div>
+<p>옵션: 2명 독점 + 1명 CPU vs Time-sharing vs 우선순위 기반</p>
+<p><span class="tag tag-decision">추천</span> <strong>Time-sharing + 필요 시 <code>CUDA_VISIBLE_DEVICES</code></strong>. 3명이 동시에 GPU 풀로드를 돌릴 일은 드물고, A100 80GB면 웬만한 모델 하나는 다 올라감.</p>
+</div>
+
+<div class="block user-block">
+<div class="tag tag-user">사용자</div>
+<p>time sharing</p>
+</div>
+
+<div class="verdict"><div class="verdict-label">✅ Time-sharing 확정</div></div>
+
+<!-- ══════════════════════════════════════════════════════════ -->
+<h2 id="q5">Q5 — "Dockhand" 정체 확인</h2>
+
+<div class="block claude-block">
+<div class="tag tag-claude">Claude</div>
+<p>"Dockhand web control plane" — Portainer? 커스텀 도구? 일반적 표현?</p>
+</div>
+
+<div class="block user-block">
+<div class="tag tag-user">사용자</div>
+<p>https://github.com/Finsys/dockhand</p>
+</div>
+
+<div class="block claude-block">
+<div class="tag tag-tool">WebFetch</div>
+<p>Dockhand: 오픈소스 Docker 관리 애플리케이션. SvelteKit 2 + Bun + SQLite. Docker Compose 오케스트레이션, Git 연동, 멀티 환경, 이미지 관리, 네트워크 시각화, 스케줄링, SSO 인증 지원. BSL 1.1 라이센스.</p>
+</div>
+
+<div class="verdict"><div class="verdict-label">✅ Dockhand = Finsys/dockhand (오픈소스 Docker 관리 웹 UI)</div></div>
+
+<!-- ══════════════════════════════════════════════════════════ -->
+<h2 id="q6">Q6 — Docker 컨테이너 런타임 구성</h2>
+
+<div class="block claude-block">
+<div class="tag tag-claude">Claude</div>
+<p>옵션: Docker CE + nvidia-container-toolkit vs 단독 Docker</p>
+<p><span class="tag tag-decision">추천</span> <strong>Docker CE + nvidia-container-toolkit</strong>. <code>nvidia-ctk runtime configure --runtime=docker</code> 한 줄로 통합 완료. Dockhand가 Docker API를 직접 호출하므로 가장 잘 맞음.</p>
+</div>
+
+<div class="block user-block">
+<div class="tag tag-user">사용자</div>
+<p>현재는 docker ce 설치까지 했음</p>
+</div>
+
+<div class="verdict"><div class="verdict-label">✅ Docker CE 설치 완료. nvidia-container-toolkit은 미설치.</div></div>
+
+<!-- ══════════════════════════════════════════════════════════ -->
+<h2 id="q7">Q7 — nvidia-container-toolkit 설치 여부</h2>
+
+<div class="block claude-block">
+<div class="tag tag-claude">Claude</div>
+<p>설치 명령어 제시.</p>
+</div>
+
+<div class="block user-block">
+<div class="tag tag-user">사용자</div>
+<p>아직 안했음</p>
+</div>
+
+<div class="verdict"><div class="verdict-label">📋 설치 필요: nvidia-container-toolkit + Docker 통합</div></div>
+
+<!-- ══════════════════════════════════════════════════════════ -->
+<h2 id="q8">Q8 — code-server 접근 방식</h2>
+
+<div class="block claude-block">
+<div class="tag tag-claude">Claude</div>
+<p>옵션: 각자 다른 포트 vs 리버스 프록시 vs Dockhand 내장 프록시</p>
+<p><span class="tag tag-decision">추천</span> <strong>포트 기반 (8081, 8082, 8083)</strong>. 내부 개발서버라 DNS 불필요. Docker Compose에서 포트 매핑만 하면 끝.</p>
+</div>
+
+<div class="block user-block">
+<div class="tag tag-user">사용자</div>
+<p>포트 방식</p>
+</div>
+
+<div class="verdict"><div class="verdict-label">✅ 포트 기반 접근 확정</div></div>
+
+<!-- ══════════════════════════════════════════════════════════ -->
+<h2 id="q9">Q9 — Shared storage 방식</h2>
+
+<div class="block claude-block">
+<div class="tag tag-claude">Claude</div>
+<p>옵션: 호스트 바인드 마운트 vs NFS vs Samba vs MinIO</p>
+<p><span class="tag tag-decision">추천</span> <strong>호스트 디렉토리 바인드 마운트</strong>. 같은 머신 안 컨테이너 → 네트워크 파일시스템 과잉. 권한만 그룹 공유로 설정.</p>
+</div>
+
+<div class="block user-block">
+<div class="tag tag-user">사용자</div>
+<p>일단 /mnt/shared 할게</p>
+</div>
+
+<div class="verdict"><div class="verdict-label">✅ /mnt/shared 확정</div></div>
+
+<!-- ══════════════════════════════════════════════════════════ -->
+<h2 id="q10">Q10 — code-server 이미지</h2>
+
+<div class="block claude-block">
+<div class="tag tag-claude">Claude</div>
+<p>옵션: <code>codercom/code-server</code> + 수동 CUDA vs <code>nvidia/cuda:12.6</code> 커스텀 vs <code>linuxserver/code-server</code></p>
+<p><span class="tag tag-decision">추천</span> <strong><code>nvidia/cuda:12.6-runtime-ubuntu24.04</code> 기반 커스텀 Dockerfile</strong>. CUDA 12.6이 A100과 호환성 가장 좋음. Ubuntu 24.04 베이스 = 호스트 일치. code-server 설치 한 줄.</p>
+</div>
+
+<div class="block user-block">
+<div class="tag tag-user">사용자</div>
+<p>y</p>
+</div>
+
+<div class="verdict"><div class="verdict-label">✅ nvidia/cuda:12.6-runtime-ubuntu24.04 + code-server 커스텀 Dockerfile</div></div>
+
+<!-- ══════════════════════════════════════════════════════════ -->
+<h2 id="q11">Q11 — Docker Compose GPU 할당 문법</h2>
+
+<div class="block claude-block">
+<div class="tag tag-claude">Claude</div>
+<p>옵션: <code>deploy.resources.reservations.devices</code> (최신) vs 구형 <code>runtime: nvidia</code></p>
+<p><span class="tag tag-decision">추천</span> <strong>최신 spec <code>deploy.resources.reservations.devices</code></strong>. Compose spec 표준. <code>count: all</code>로 3컨테이너 모두에 노출, 필요 시 환경변수로 제한.</p>
+</div>
+
+<div class="block user-block">
+<div class="tag tag-user">사용자</div>
+<p>첫번째로 하고. code-server 컨테이너 중이 gpu 없이 marimo 실행되는 컨테이너도 dockhand 에 기본 추천 docker compose 로 보여주고 싶음.</p>
+</div>
+
+<div class="verdict"><div class="verdict-label">✅ 최신 spec 사용. Marimo도 dockhand compose에 포함.</div></div>
+
+<!-- ══════════════════════════════════════════════════════════ -->
+<h2 id="q12">Q12 — Marimo 실행 방식</h2>
+
+<div class="block claude-block">
+<div class="tag tag-claude">Claude</div>
+<p>옵션: code-server 안에서 vs 별도 컨테이너 vs 둘 다</p>
+<p><span class="tag tag-decision">추천</span> Marimo 별도 컨테이너 + GPU 없는 code-server.</p>
+</div>
+
+<div class="block user-block">
+<div class="tag tag-user">사용자</div>
+<p>정정. gpu 달린 code-server 2개. gpu 달린 marimo 서버 1개.</p>
+</div>
+
+<div class="verdict"><div class="verdict-label">✅ GPU code-server ×2 + GPU Marimo ×1 (모두 GPU 타임쉐어링)</div></div>
+
+<!-- ══════════════════════════════════════════════════════════ -->
+<h2 id="q13">Q13 — Marimo 인증</h2>
+
+<div class="block claude-block">
+<div class="tag tag-claude">Claude</div>
+<p>옵션: 인증 없음 vs 내장 토큰 vs nginx basic auth vs Dockhand 인증 프록시</p>
+<p><span class="tag tag-decision">추천</span> <strong>인증 없음 또는 nginx basic auth</strong>. 내부 개발서버.</p>
+</div>
+
+<div class="block user-block">
+<div class="tag tag-user">사용자</div>
+<p>인증 없음</p>
+</div>
+
+<div class="verdict"><div class="verdict-label">✅ Marimo 인증 없음</div></div>
+
+<!-- ══════════════════════════════════════════════════════════ -->
+<h2 id="q14">Q14 — 공유 스토리지 권한 모델</h2>
+
+<div class="block claude-block">
+<div class="tag tag-claude">Claude</div>
+<p>옵션: 공유 그룹 + 하위 디렉토리 분리</p>
+<p><span class="tag tag-decision">추천</span> <strong>공유 그룹 + 하위 디렉토리 분리</strong>. <code>chmod 2770</code>로 새 파일 자동 그룹 상속.</p>
+</div>
+
+<div class="block user-block">
+<div class="tag tag-user">사용자</div>
+<p>common 과 user1 디렉토리를 3명이 모두 접근할 수 있는 방식인가요?</p>
+</div>
+
+<div class="block claude-block">
+<div class="tag tag-claude">Claude</div>
+<p>아닙니다. 완전 평평한 공유를 원하면 user 분리 불필요. <code>/mnt/shared/</code> 전체를 <code>gpushare</code> 그룹으로 3명 RW.</p>
+</div>
+
+<div class="verdict"><div class="verdict-label">✅ /mnt/shared/ 전체 gpushare 그룹, 3명 전체 RW</div></div>
+
+<!-- ══════════════════════════════════════════════════════════ -->
+<h2 id="q14a">Q14a — /mnt/shared 대체 명칭</h2>
+
+<div class="block claude-block">
+<div class="tag tag-claude">Claude</div>
+<p>추천: <code>/mnt/lab</code>, <code>/mnt/forge</code>, <code>/mnt/artifacts</code>, <code>/mnt/pool</code>.</p>
+<p><code>workspace</code>는 VS Code에서 개인 작업 공간 의미라 부적합.</p>
+</div>
+
+<div class="block user-block">
+<div class="tag tag-user">사용자</div>
+<p>/mnt/shared 만들고 3명이 모두 접근할 수 있게 하고. 사용자간 협의를 통해 user1 이나 shared 같은 하위 폴더를 정의해서 사용하기로.</p>
+</div>
+
+<div class="verdict"><div class="verdict-label">✅ /mnt/shared 확정. 하위 폴더는 필요 시 협의.</div></div>
+
+<!-- ══════════════════════════════════════════════════════════ -->
+<h2 id="q15">Q15 — Compose 서비스 구조 확인</h2>
+
+<div class="block claude-block">
+<div class="tag tag-claude">Claude</div>
+<p>5개 서비스: code-server-1, code-server-2, marimo, dockhand + 공통 /mnt/shared</p>
+<p>Dockhand를 같은 compose에 포함 + docker socket 마운트.</p>
+</div>
+
+<div class="block user-block">
+<div class="tag tag-user">사용자</div>
+<p>추천: 같은 compose에 포함 + docker socket 마운트. 표에서 몇번째 선택인가요.</p>
+</div>
+
+<div class="block claude-block">
+<div class="tag tag-claude">Claude</div>
+<p>첫 번째: "같은 compose에 포함". docker socket 마운트는 필수 장치로 따라붙는 것.</p>
+</div>
+
+<div class="verdict"><div class="verdict-label">✅ 같은 compose에 포함 + docker socket 마운트</div></div>
+
+<!-- ══════════════════════════════════════════════════════════ -->
+<h2 id="q16">Q16 — Dockhand 포트</h2>
+
+<div class="block claude-block">
+<div class="tag tag-claude">Claude</div>
+<p><span class="tag tag-decision">추천</span> <strong>9000</strong>. 808x 대역과 충돌 없음. 관리 도구 9000번대 일반적.</p>
+</div>
+
+<div class="block user-block">
+<div class="tag tag-user">사용자</div>
+<p>추가로 dockhand ui 에서 docker compose 를 실행할 수 있나요?</p>
+</div>
+
+<div class="block claude-block">
+<div class="tag tag-tool">WebFetch</div>
+<p>예. Dockhand는 웹 UI에서 compose 배포/시작/중지, YAML 편집, Git 연동 + 웹훅 자동 동기화, 스택 그래프 에디터(시각적 구성) 모두 지원.</p>
+</div>
+
+<div class="verdict"><div class="verdict-label">✅ Dockhand UI에서 compose 실행 가능 확인</div></div>
+
+<!-- ══════════════════════════════════════════════════════════ -->
+<h2 id="q17">Q17 — Dockhand 포트 확정</h2>
+
+<div class="block user-block">
+<div class="tag tag-user">사용자</div>
+<p>9000</p>
+</div>
+
+<div class="verdict"><div class="verdict-label">✅ 9000 확정</div></div>
+
+<!-- ══════════════════════════════════════════════════════════ -->
+<h2 id="q18">Q18 — Docker 네트워크</h2>
+
+<div class="block claude-block">
+<div class="tag tag-claude">Claude</div>
+<p>옵션: 기본 compose 네트워크 vs 커스텀 브릿지 vs host 네트워크</p>
+<p><span class="tag tag-decision">추천</span> <strong>기본 compose 네트워크</strong>. compose 자동 생성 네트워크로 충분.</p>
+</div>
+
+<div class="block user-block">
+<div class="tag tag-user">사용자</div>
+<p>y</p>
+</div>
+
+<div class="verdict"><div class="verdict-label">✅ 기본 compose 네트워크</div></div>
+
+<!-- ══════════════════════════════════════════════════════════ -->
+<h2 id="q19">Q19 — 재시작 정책</h2>
+
+<div class="block claude-block">
+<div class="tag tag-claude">Claude</div>
+<p>옵션: <code>always</code> vs <code>unless-stopped</code> vs 수동</p>
+<p><span class="tag tag-decision">추천</span> <strong><code>unless-stopped</code></strong>. 서버 부팅 시 자동. 명시적 중단은 유지.</p>
+</div>
+
+<div class="block user-block">
+<div class="tag tag-user">사용자</div>
+<p>y</p>
+</div>
+
+<div class="verdict"><div class="verdict-label">✅ unless-stopped 확정</div></div>
+
+<!-- ══════════════════════════════════════════════════════════ -->
+<h2 id="q20">Q20 — code-server access 인증</h2>
+
+<div class="block claude-block">
+<div class="tag tag-claude">Claude</div>
+<p>옵션: 단일 패스워드 vs 각자 다른 패스워드 vs 인증 없음</p>
+<p><span class="tag tag-decision">추천</span> <strong>각자 다른 패스워드</strong>. <code>PASSWORD</code> 환경변수로 간단하게 지원.</p>
+</div>
+
+<div class="block user-block">
+<div class="tag tag-user">사용자</div>
+<p>패스워드는 어느 시점에 정의하나요? 컨테이너 실행 시점?</p>
+</div>
+
+<div class="block claude-block">
+<div class="tag tag-claude">Claude</div>
+<p>네, Docker Compose 파일에 환경변수로 미리 적어두고 컨테이너가 뜰 때 code-server가 읽어갑니다. <code>.env</code> 파일 방식 추천 — compose 파일과 비번 분리, git에 올리지 않음.</p>
+</div>
+
+<div class="block user-block">
+<div class="tag tag-user">사용자</div>
+<p>.env 방식</p>
+</div>
+
+<div class="verdict"><div class="verdict-label">✅ .env 파일로 개별 패스워드 관리</div></div>
+
+<!-- ══════════════════════════════════════════════════════════ -->
+<h2 id="q21">Q21 — 리소스 제한</h2>
+
+<div class="block claude-block">
+<div class="tag tag-claude">Claude</div>
+<p>옵션: 제한 없음 vs 메모리만 소프트 vs CPU+메모리 엄격</p>
+<p><span class="tag tag-decision">추천</span> <strong>메모리만 소프트 제한</strong> (<code>mem_limit: 64g</code>). ML 학습 중 OOM 방지.</p>
+</div>
+
+<div class="block user-block">
+<div class="tag tag-user">사용자</div>
+<p>제한이 없다가 제한을 부여하고 싶으면 컨테이너 재시작이 필요한가요?</p>
+</div>
+
+<div class="block claude-block">
+<div class="tag tag-claude">Claude</div>
+<p><strong>네, 컨테이너 재시작이 필요합니다.</strong> <code>mem_limit</code>은 컨테이너 생성 시점에만 적용 가능한 설정입니다. Compose 수정 후 <code>docker compose up -d</code> → 변경된 컨테이너만 재생성 (몇 초).</p>
+</div>
+
+<div class="verdict"><div class="verdict-label">❗ 리소스 제한은 컨테이너 재시작 시에만 적용</div></div>
+
+<!-- ══════════════════════════════════════════════════════════ -->
+<h2 id="q22">Q22 — 리소스 제한 시점</h2>
+
+<div class="block claude-block">
+<div class="tag tag-claude">Claude</div>
+<p>일단 제한 없이 시작 vs 처음부터 포함? 서버 RAM은?</p>
+</div>
+
+<div class="block user-block">
+<div class="tag tag-user">사용자</div>
+<p>메모리만 소프트 제한<br>1.5TB<br>→ 64gb. 컨테이너 3개 외에 vllm 서빙 컨테이너 추가 실행 예정임.</p>
+</div>
+
+<div class="verdict"><div class="verdict-label">✅ 컨테이너당 mem_limit: 64g (총 4개 컨테이너 = 최대 256GB, 1.5TB 여유 충분)</div></div>
+
+<!-- ══════════════════════════════════════════════════════════ -->
+<h2 id="q23">Q23 — Dockerfile 관리 위치</h2>
+
+<div class="block claude-block">
+<div class="tag tag-claude">Claude</div>
+<p>옵션: <code>/opt/gpu-lab/</code> vs <code>~/$USER/</code> vs <code>/mnt/shared/config/</code></p>
+<p><span class="tag tag-decision">추천</span> <strong><code>/opt/gpu-lab/</code></strong>. 시스템 전체 서비스 표준 위치.</p>
+</div>
+
+<div class="block user-block">
+<div class="tag tag-user">사용자</div>
+<p>dockerfile 은 용량이 큰가요?</p>
+</div>
+
+<div class="block claude-block">
+<div class="tag tag-claude">Claude</div>
+<p>Dockerfile 자체는 <strong>텍스트 파일 몇 줄</strong>이라 몇 KB. 실제 용량은 빌드된 이미지 (약 8-12GB) — 이건 <code>/var/lib/docker</code>에 저장됨.</p>
+</div>
+
+<div class="block user-block">
+<div class="tag tag-user">사용자</div>
+<p>/mnt/shared/dockerfiles/</p>
+</div>
+
+<div class="verdict"><div class="verdict-label">✅ /mnt/shared/dockerfiles/ — 공유 스토리지에 설정도 함께</div></div>
+
+<!-- ══════════════════════════════════════════════════════════ -->
+<h2 id="q24">Q24 — 이미지 빌드 방식</h2>
+
+<div class="block claude-block">
+<div class="tag tag-claude">Claude</div>
+<p>옵션: 로컬 빌드 vs 프라이빗 레지스트리</p>
+<p><span class="tag tag-decision">추천</span> <strong>로컬 빌드</strong>. 1대 서버라 레지스트리 이점 적음.</p>
+</div>
+
+<div class="block user-block">
+<div class="tag tag-user">사용자</div>
+<p>로컬 빌드 방식으로 이미지 버전 관리하는 best practice 설명</p>
+</div>
+
+<div class="block claude-block">
+<div class="tag tag-claude">Claude</div>
+<ol>
+  <li><strong>날짜 태그 + latest 동시에</strong> — 빌드할 때 <code>:2026-06-19</code> + <code>:latest</code></li>
+  <li><strong>compose는 <code>build:</code> + <code>image:</code> 둘 다</strong> — 변경 감지 + 태그 기록</li>
+  <li><strong>실패한 빌드는 latest 덮어쓰기 금지</strong> — <code>&&</code>로 성공 시에만 태그</li>
+  <li><strong>Dockerfile git 관리</strong> — 변경 이력 추적</li>
+  <li><strong>오래된 이미지 정리</strong> — <code>docker image prune</code> 주기적</li>
+</ol>
+<p>→ <strong>날짜 태그 + latest → compose는 latest → Dockerfile git 추적 → 롤백은 날짜 태그로</strong></p>
+</div>
+
+<div class="user-block">
+<div class="tag tag-user">사용자</div>
+<p>dockhand 기능에서 지원하나요?</p>
+</div>
+
+<div class="claude-block">
+<div class="tag tag-tool">WebFetch</div>
+<p>Dockhand 지원: ✅ 이미지 태그/사이즈 조회, ✅ 레이어 검사, ✅ 취약점 스캔, ✅ 미사용 이미지 정리<br>
+❌ 이미지 빌드, ❌ 이미지 태깅</p>
+</div>
+
+<div class="verdict"><div class="verdict-label">✅ 빌드/태깅은 CLI, 관찰/정리는 Dockhand UI</div></div>
+
+<!-- ══════════════════════════════════════════════════════════ -->
+<h2 id="q25">Q25 — 전체 계획 확정</h2>
+
+<div class="block claude-block">
+<div class="tag tag-claude">Claude</div>
+<p>25개 항목 표로 정리. 추가/수정?</p>
+</div>
+
+<div class="block user-block">
+<div class="tag tag-user">사용자</div>
+<p>날짜 태그 + latest → compose는 latest만 바라봄 → Dockerfile은 git으로 추적 → 실패 시 롤백은 날짜 태그로. 이건 어떻게 구현하나요? 사람이 기억하고 알아서 실행해야 하나요?</p>
+</div>
+
+<div class="block claude-block">
+<div class="tag tag-claude">Claude</div>
+<p><strong>build.sh 하나로 자동화.</strong></p>
+<pre><code>#!/bin/bash
+set -euo pipefail
+IMAGE="gpu-lab-code-server"
+DATE_TAG="$(date +%Y-%m-%d)"
+docker build -t "${IMAGE}:${DATE_TAG}" .
+docker tag "${IMAGE}:${DATE_TAG}" "${IMAGE}:latest"</code></pre>
+<p>사람이 할 일: <code>./build.sh</code> 하나만 기억. 롤백은 날짜 태그 수동 재지정 (의식적 결정).</p>
+</div>
+
+<div class="block user-block">
+<div class="tag tag-user">사용자</div>
+<p>y</p>
+</div>
+
+<div class="verdict"><div class="verdict-label">✅ build.sh 스크립트로 자동화 확정</div></div>
+
+<!-- ══════════════════════════════════════════════════════════ -->
+<h2 id="q26">Q26 — vLLM GPU 할당</h2>
+
+<div class="block claude-block">
+<div class="tag tag-claude">Claude</div>
+<p>vLLM 용도? 옵션: 항상 켜짐 vs 필요 시만 vs 특정 GPU 고정</p>
+</div>
+
+<div class="block user-block">
+<div class="tag tag-user">사용자</div>
+<p>3번. vllm 은 local llm 서빙용</p>
+</div>
+
+<div class="verdict"><div class="verdict-label">✅ GPU 0: code-server+marimo (time-sharing), GPU 1: vLLM 전용 격리</div></div>
+
+<!-- ══════════════════════════════════════════════════════════ -->
+<h2 id="q27">Q27 — vLLM 모델</h2>
+
+<div class="block claude-block">
+<div class="tag tag-claude">Claude</div>
+<p>어떤 모델인가요? (GPU 메모리 요구량)</p>
+</div>
+
+<div class="block user-block">
+<div class="tag tag-user">사용자</div>
+<p>gemma 4 → llm 모델은 나중에 정할게.</p>
+</div>
+
+<div class="verdict"><div class="verdict-label">✅ vLLM 모델 나중 결정. GPU 1 전용 할당 구조 유지.</div></div>
+
+<!-- ══════════════════════════════════════════════════════════ -->
+<h2 id="q28">Q28 — vLLM compose 포함 여부</h2>
+
+<div class="block claude-block">
+<div class="tag tag-claude">Claude</div>
+<p>옵션: 같은 compose vs 별도 compose</p>
+</div>
+
+<div class="block user-block">
+<div class="tag tag-user">사용자</div>
+<p>compose 파일을 분리하면 dockhand 에서 안보이나요?</p>
+</div>
+
+<div class="block claude-block">
+<div class="tag tag-tool">WebFetch</div>
+<p>문서에 명시되어 있지 않음. Docker 레이블 기반이면 여러 compose 스택도 보일 가능성 높음. 실용적 접근: 처음엔 한 파일, 나중에 분리 테스트.</p>
+</div>
+
+<div class="block user-block">
+<div class="tag tag-user">사용자</div>
+<p>compose 파일 분리해서 테스트</p>
+</div>
+
+<div class="block claude-block">
+<div class="tag tag-claude">Claude</div>
+<p>3-way 분리 제안:</p>
+<ul>
+  <li><code>compose-dev.yml</code> — code-server ×2, marimo</li>
+  <li><code>compose-vllm.yml</code> — vLLM</li>
+  <li><code>compose-dockhand.yml</code> — Dockhand</li>
+</ul>
+</div>
+
+<div class="block user-block">
+<div class="tag tag-user">사용자</div>
+<p>비교할 수 있는 대안 구조를 설명해줘.</p>
+</div>
+
+<div class="block claude-block">
+<div class="tag tag-claude">Claude</div>
+<table>
+<tr><th>기준</th><th>A (3-way)</th><th>B (2-way)</th><th>C (4-way)</th></tr>
+<tr><td>파일 개수</td><td>3</td><td>2</td><td>4</td></tr>
+<tr><td>독립적 재시작</td><td>✅ 최적</td><td>❌ dev+vLLM 묶임</td><td>✅ 완전</td></tr>
+<tr><td>단순함</td><td>중간</td><td>✅ 가장 단순</td><td>❌ 복잡</td></tr>
+</table>
+</div>
+
+<div class="block user-block">
+<div class="tag tag-user">사용자</div>
+<p>예를 들어 code-server2 에러가 발생해서 컨테이너 재시작이 필요하면. a b c 방법의 장단점은 어떤가요?</p>
+</div>
+
+<div class="block claude-block">
+<div class="tag tag-claude">Claude</div>
+<p><strong>단일 컨테이너 재시작은 셋 다 동일하게 안전.</strong> <code>restart &lt;service-name&gt;</code>은 지정 서비스만 건드림.</p>
+<p>진짜 차이는 <strong>실수로 <code>down</code></strong> 시나리오: B는 vLLM까지 죽음, C는 해당 user만 죽음.</p>
+</div>
+
+<div class="block user-block">
+<div class="tag tag-user">사용자</div>
+<p>docker compose 내에 컨테이너 1 2 3 이 포함되어 있어도 컨테이너2 만 재시작하는 것이 가능한가요?</p>
+</div>
+
+<div class="block claude-block">
+<div class="tag tag-claude">Claude</div>
+<p><strong>네, 100% 가능합니다.</strong> <code>docker compose -f compose-dev.yml restart code-server-2</code> — 다른 컨테이너 영향 없음. <code>start</code>, <code>stop</code>, <code>restart</code>, <code>logs</code>, <code>exec</code> 모두 서비스 단위 동작.</p>
+</div>
+
+<div class="block user-block">
+<div class="tag tag-user">사용자</div>
+<p>a</p>
+</div>
+
+<div class="verdict"><div class="verdict-label">✅ 3-way 분리 확정 (A)</div></div>
+
+<!-- ══════════════════════════════════════════════════════════ -->
+<h2 id="q29">Q29 — vLLM 포트</h2>
+
+<div class="block claude-block">
+<div class="tag tag-claude">Claude</div>
+<p>vLLM 기본 포트 8000. 충돌 없음.</p>
+</div>
+
+<div class="block user-block">
+<div class="tag tag-user">사용자</div>
+<p>y</p>
+</div>
+
+<div class="verdict"><div class="verdict-label">✅ vLLM :8000 확정</div></div>
+
+<!-- ══════════════════════════════════════════════════════════ -->
+<h2 id="q30">Q30 — GPU 분리 설정 방식</h2>
+
+<div class="block claude-block">
+<div class="tag tag-claude">Claude</div>
+<p>옵션 1: Env-only (<code>CUDA_VISIBLE_DEVICES</code>)<br>
+옵션 2: Docker Device ID (<code>device_ids: ['0']</code>)<br>
+옵션 3: 이중 잠금 (둘 다)</p>
+</div>
+
+<div class="block user-block">
+<div class="tag tag-user">사용자</div>
+<p>비교할 다른 대안을 만들어서 비교 설명.</p>
+</div>
+
+<div class="block claude-block">
+<div class="tag tag-claude">Claude</div>
+<table>
+<tr><th>기준</th><th>1: Env only</th><th>2: Device ID</th><th>3: 둘 다</th></tr>
+<tr><td>설정 난이도</td><td>✅ 단순</td><td>중간</td><td>❌ 과잉</td></tr>
+<tr><td>격리 강도</td><td>중간</td><td>✅ 강함</td><td>✅✅ 최강</td></tr>
+<tr><td>nvidia-smi 일관성</td><td>❌ 2장 다 보임</td><td>✅ 1장만</td><td>✅ 1장만</td></tr>
+<tr><td>호환성</td><td>✅ 모든 버전</td><td>⚠️ 버전 탐</td><td>⚠️ 마찬가지</td></tr>
+<tr><td>변경 유연성</td><td>✅ env만</td><td>❌ compose+재시작</td><td>❌❌ 두 군데</td></tr>
+</table>
+<p><span class="tag tag-decision">추천</span> <strong>방식 1 (Env only)</strong>. 개발 중 유연함이 더 중요.</p>
+</div>
+
+<div class="block user-block">
+<div class="tag tag-user">사용자</div>
+<p>1</p>
+</div>
+
+<div class="verdict"><div class="verdict-label">✅ CUDA_VISIBLE_DEVICES 환경변수로 GPU 분리</div></div>
+
+<!-- ══════════════════════════════════════════════════════════ -->
+<h2 id="q31">Q31 — vLLM 이미지</h2>
+
+<div class="block claude-block">
+<div class="tag tag-claude">Claude</div>
+<p>옵션: 공식 <code>vllm/vllm-openai</code> vs 커스텀 Dockerfile vs 직접 설치</p>
+<p><span class="tag tag-decision">추천</span> <strong>공식 이미지</strong>. 의존성 꼬임 방지.</p>
+</div>
+
+<div class="block user-block">
+<div class="tag tag-user">사용자</div>
+<p>vllm 이미지는 나중에 정할게.</p>
+</div>
+
+<div class="verdict"><div class="verdict-label">✅ vLLM 이미지 나중 결정</div></div>
+
+<!-- ══════════════════════════════════════════════════════════ -->
+<h2 id="q32">Q32 — dev ↔ vLLM 네트워크 연결</h2>
+
+<div class="block claude-block">
+<div class="tag tag-claude">Claude</div>
+<p>옵션: 호스트 네트워크 vs 공통 외부 네트워크 vs 신경 안 씀</p>
+<p><span class="tag tag-decision">추천</span> <strong>신경 안 씀 + <code>host.docker.internal</code></strong>. 브릿지 네트워크라도 호스트 포트 8000으로 다 접근 가능.</p>
+</div>
+
+<div class="block user-block">
+<div class="tag tag-user">사용자</div>
+<p>y</p>
+</div>
+
+<div class="verdict"><div class="verdict-label">✅ host.docker.internal:8000 으로 자연 접근</div></div>
+
+<!-- ══════════════════════════════════════════════════════════ -->
+<h2 id="q33">Q33 — ML 도구 포함 범위</h2>
+
+<div class="block claude-block">
+<div class="tag tag-claude">Claude</div>
+<p>옵션: 최소 베이스 vs 필수 ML 스택 포함 vs requirements.txt 분리</p>
+<p><span class="tag tag-decision">추천</span> <strong>최소 베이스 + requirements.txt</strong>. 이미지 가벼움 유지. 각자 필요 버전 충돌 방지.</p>
+</div>
+
+<div class="block user-block">
+<div class="tag tag-user">사용자</div>
+<p>y</p>
+</div>
+
+<div class="verdict"><div class="verdict-label">✅ 최소 베이스 + requirements.txt (필요 시 추가)</div></div>
+
+<hr>
+
+<!-- ══════════════════════════════════════════════════════════ -->
+<h2 id="summary">📋 최종 결정 요약</h2>
+
+<table>
+<thead><tr><th>#</th><th>항목</th><th>결정</th></tr></thead>
+<tbody>
+<tr><td>1</td><td>OS</td><td>Ubuntu 24.04 ✅</td></tr>
+<tr><td>2</td><td>NVIDIA 드라이버</td><td>설치됨 ✅</td></tr>
+<tr><td>3</td><td>Docker CE</td><td>설치됨 ✅</td></tr>
+<tr><td>4</td><td>NVIDIA Container Toolkit</td><td>⚠ 설치 필요</td></tr>
+<tr><td>5</td><td>GPU 할당 방식</td><td>Time-sharing + <code>CUDA_VISIBLE_DEVICES</code></td></tr>
+<tr><td>6</td><td>GPU 0</td><td>code-server ×2 + Marimo ×1</td></tr>
+<tr><td>7</td><td>GPU 1</td><td>vLLM 전용</td></tr>
+<tr><td>8</td><td>Docker 관리</td><td>Dockhand (Finsys/dockhand), :9000</td></tr>
+<tr><td>9</td><td>code-server 인증</td><td><code>.env</code> 개별 패스워드</td></tr>
+<tr><td>10</td><td>code-server 포트</td><td>:8081, :8082</td></tr>
+<tr><td>11</td><td>Marimo</td><td>:8083, 인증 없음</td></tr>
+<tr><td>12</td><td>vLLM</td><td>:8000, 이미지·모델 나중 결정</td></tr>
+<tr><td>13</td><td>Compose 분리</td><td>3-way: dev / vllm / dockhand</td></tr>
+<tr><td>14</td><td>네트워크</td><td>기본 compose + <code>host.docker.internal</code></td></tr>
+<tr><td>15</td><td>재시작 정책</td><td><code>unless-stopped</code></td></tr>
+<tr><td>16</td><td>메모리 제한</td><td>컨테이너당 <code>mem_limit: 64g</code></td></tr>
+<tr><td>17</td><td>컨테이너 이미지</td><td><code>nvidia/cuda:12.6-runtime-ubuntu24.04</code> 기반</td></tr>
+<tr><td>18</td><td>빌드 방식</td><td>로컬 빌드 + <code>build.sh</code></td></tr>
+<tr><td>19</td><td>이미지 버전 관리</td><td>날짜 태그 + latest, Dockerfile git 추적</td></tr>
+<tr><td>20</td><td>ML 도구</td><td>최소 베이스 + requirements.txt</td></tr>
+<tr><td>21</td><td>공유 스토리지</td><td><code>/mnt/shared/</code>, gpushare, 3명 RW</td></tr>
+<tr><td>22</td><td>dev ↔ vLLM</td><td><code>host.docker.internal:8000</code></td></tr>
+<tr><td>23</td><td>Dockhand 포트</td><td>9000</td></tr>
+</tbody>
+</table>
+
+<h3>다음 단계</h3>
+<ol>
+  <li>NVIDIA Container Toolkit 설치 및 Docker 통합</li>
+  <li>Dockerfile 작성</li>
+  <li>3개 compose 파일 + <code>.env</code> + <code>build.sh</code> 작성</li>
+  <li><code>/mnt/shared</code> 생성, <code>gpushare</code> 그룹 설정</li>
+  <li>이미지 빌드 → <code>docker compose up -d</code> → Dockhand 확인</li>
+  <li>vLLM 이미지/모델 결정 후 compose-vllm.yml 완성</li>
+</ol>
+
+<hr>
+
+<p style="color: var(--muted); font-size: .85rem; text-align: center; margin-top: 2rem;">
+  Generated by Claude Code /grill-me session — 2026-06-19
+</p>
+
+</body>
+</html>
